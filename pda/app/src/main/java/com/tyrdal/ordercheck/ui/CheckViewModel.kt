@@ -82,20 +82,40 @@ class CheckViewModel(private val app: App, val orderId: Long) : ViewModel() {
         )
     }
 
-    private fun run(showAsScan: Boolean = false, block: (OrderModel) -> Result) {
+    data class BoxPrompt(val raw: String, val line: Line)
+    private val _prompt = MutableStateFlow<BoxPrompt?>(null)
+    val prompt: StateFlow<BoxPrompt?> = _prompt
+
+    fun answer(prompt: BoxPrompt, boxes: Int?) {
+        if (boxes == null) {
+            _prompt.compareAndSet(prompt, null)
+            return
+        }
+        run(scan = prompt.raw, confirmation = prompt) { engine.scan(it, prompt.raw, false, boxes, prompt.line.id) }
+    }
+
+    private fun run(scan: String? = null, confirmation: BoxPrompt? = null, block: (OrderModel) -> Result) {
         val s = session ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            val r = s.act(block)
+            val r = s.act { model ->
+                // Check under the order lock so two fast scans or taps cannot overwrite a prompt.
+                if (_prompt.value !== confirmation) return@act Result(Outcome.BLOCKED)
+                val result = block(model)
+                _prompt.value = if (result.outcome == Outcome.QUANTITY)
+                    BoxPrompt(requireNotNull(scan), requireNotNull(result.line)) else null
+                result
+            }
+            if (r.outcome == Outcome.QUANTITY || r.outcome == Outcome.BLOCKED && confirmation != null) return@launch
             app.feedback.play(r.outcome)
-            if (showAsScan || r.outcome in setOf(Outcome.REMOVED, Outcome.MISTAKE)) {
+            if (scan != null || r.outcome in setOf(Outcome.REMOVED, Outcome.MISTAKE)) {
                 _last.value = LastScan(r.outcome, r.title, r.barcode, r.line?.copyDeep())
             }
             if (r.events.isNotEmpty()) app.sync.trigger()
         }
     }
 
-    fun onScan(input: ScanInput) = run(showAsScan = true) { engine.scan(it, input.raw, input.duplicate) }
-    fun manualBarcode(raw: String) = run(showAsScan = true) { engine.scan(it, raw, duplicate = false) }
+    fun onScan(input: ScanInput) = run(scan = input.raw) { engine.scan(it, input.raw, input.duplicate) }
+    fun manualBarcode(raw: String) = run(scan = raw) { engine.scan(it, raw, duplicate = false) }
     fun decide(removed: Boolean) = run { engine.decide(it, removed) }
     fun declareShort(lineId: Long, reasonId: Long?, note: String?) = run { engine.declareShort(it, lineId, reasonId, note) }
     fun setReason(lineId: Long, type: DiscType, reasonId: Long, note: String?) = run { engine.setReason(it, lineId, type, reasonId, note) }

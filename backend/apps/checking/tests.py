@@ -45,6 +45,31 @@ class EngineTestBase(TestCase):
 
 
 class ScanTests(EngineTestBase):
+    def test_bulk_scan_and_retry(self):
+        from apps.orders.autoassign import today_load
+        from apps.reports.services import overview, checkers, parse_period
+
+        item = self.line("P1")
+        def batch(n):
+            return ev("scan", self.clock, 2000, barcode=B1, boxes=n, line_id=item.pk)
+
+        self.assertEqual(self.send(batch(2))[0]["result"], EventResult.INVALID)
+        self.order.lines.filter(pk=item.pk).update(pack_ordered=50, units_ordered=600)
+        for n in (0, -1, 51, True, 2.5):
+            self.assertEqual(self.send(batch(n))[0]["result"], EventResult.INVALID)
+        first = batch(35)
+        self.send(first)
+        self.send(first)
+        self.assertEqual(self.line("P1").boxes_scanned, 35)
+        self.assertEqual(self.send(batch(16))[0]["result"], EventResult.INVALID)
+        self.send(batch(15))
+        self.assertEqual(self.line("P1").state, LineState.OK)
+        self.assertEqual(today_load([self.checker.pk])[self.checker.pk], 55)
+        period = parse_period({})
+        self.assertEqual(overview(period)["boxes_scanned"], 50)
+        self.assertEqual(checkers(period)["rows"][0]["boxes_scanned"], 50)
+        self.assertEqual(self.scan(B1)["result"], EventResult.OVER_PENDING)
+
     def test_one_scan_is_one_box_and_completes_line(self):
         r = self.scan(B1)
         self.assertEqual(r["result"], EventResult.COUNTED)

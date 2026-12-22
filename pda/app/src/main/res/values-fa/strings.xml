@@ -157,4 +157,9 @@
     <string name="st_not_in_master">در فهرست نیست؛ نام کالا را بنویسید</string>
     <string name="st_master_n">فهرست کالا روی دستگاه: %1$s قلم</string>
     <string name="st_master_loading">در حال دریافت فهرست کالا…</string>
+    <string name="batch_progress">سفارش %1$d کارتن · باقی‌مانده %2$d کارتن</string>
+    <string name="batch_boxes">تعداد کارتن در این نوبت</string>
+    <string name="batch_hint">از ۱ تا %1$d وارد کنید. کارتن اسکن‌شده را هم حساب کنید.</string>
+    <string name="order_search">جستجو با نام مشتری یا کد سفارش</string>
+    <string name="order_no_match">سفارش مطابقی در فهرست شما پیدا نشد</string>
 </resources>

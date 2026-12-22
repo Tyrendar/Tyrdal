@@ -78,8 +78,10 @@ Custom; filter by checker (and picker on Reasons). Every tab exports to Excel (R
 | Operations | Every order active in the period: imported, assigned, started, completed, wait before start, elapsed, active time, progress, discrepancies |
 
 Definitions: an order counts as *checked* in the period it was completed; volumes (SKUs, boxes,
-discrepancies) are taken from orders completed in the period so all tabs agree; *boxes scanned* counts
-accepted scans in the period (including unfinished orders); *active time* excludes gaps over 5 minutes
+discrepancies) are taken from orders completed in the period so all tabs agree. *Boxes scanned* sums
+the quantities on accepted scans in the period, including unfinished orders. A single entry of 30 boxes
+adds 30 to both the report and the checker's completed workload for daily assignment.
+*Active time* excludes gaps over 5 minutes
 (`CHECK_ACTIVE_GAP_SECONDS`); discrepancies that resolved themselves are not counted. *Picked vs checked* compares
 `packs_picked` from the order file with what the checker found on the pallet (counted + extra boxes removed); only orders
 whose file has picking data (any line with picked > 0) are compared. Picked quantities and the picker name can be added
@@ -89,6 +91,27 @@ API: `GET /api/reports/{overview|checkers|pickers|picking|reasons|operations}/?f
 add `&export=xlsx&lang=fa|en` for Excel.
 
 ## PDA app (`pda/`)
+
+**Upgrade the backend before installing this APK.** Older servers count every scan as one box,
+even when the checker enters a larger quantity. Older PDAs can continue sending single scans
+to the updated server. Invoice search runs entirely on the PDA.
+
+### Find and check an order
+
+1. In **My orders**, tap **Search** and type part of the customer name or order reference
+   (`reference_id`). Search ignores letter case and accepts Persian, Arabic and Latin digits.
+   Tap a result to open it. Tap **×** to restore the full list.
+2. Alternatively, scan the invoice barcode directly from **My orders**. A unique exact reference
+   opens the assigned order. Multiple matches stay in the list for selection. If no order matches,
+   check the assignment and refresh the list while online. An invoice scan adds no boxes.
+   Offline, search uses the saved list and opening an order requires its details to be downloaded.
+3. Inside the order, scan a product barcode. For lines of up to 20 boxes, each scan counts one box.
+   For larger lines, enter the quantity counted this time, including the scanned box. Enter between
+   one and the remaining quantity, or cancel to add nothing. For example, on a 50-box line, enter
+   35 after the first scan, then scan again and enter 15. The original order quantity determines
+   whether the prompt appears, even when fewer than 21 boxes remain.
+
+### Build and setup
 
 Build (JDK 17+, Android SDK 37; Android Studio's bundled JBR works):
 
@@ -113,8 +136,8 @@ How it works:
   A scan is applied locally in a few ms with sound + vibration, and stored with its event in one
   transaction; a background sync sends events in order and survives app restarts. The server applies the
   same rules and is authoritative. Completing an order needs the network.
-- **Feedback:** short beep = +1 box, double beep = item complete, error tone = unknown barcode, repeating
-  alarm + full-screen red block = extra box / not in order (must answer *Removed from pallet* or
+- **Feedback:** short beep = count accepted, double beep = item complete, error tone = unknown barcode,
+  soft warning beeps with limited reminders and a red screen = extra box / not in order (must answer *Removed from pallet* or
   *Scanned by mistake*).
 - **Finish:** lists what still blocks completion; remaining items can be marked as shortages in bulk with
   one reason.
@@ -193,7 +216,9 @@ newest `updated_at` wins).
 
 ## Key rules implemented
 
-- **1 scan = 1 box.** Units are always `boxes × inc_ordered`. Import rejects rows where
+- **Order checking.** A scan defaults to one box. For lines over 20 boxes the PDA sends
+  `boxes` and `line_id` together. The server verifies the matched line and remaining quantity.
+  Units are always `boxes × inc_ordered`. Import rejects rows where
   `units_ordered ≠ pack_ordered × inc_ordered`.
 - **Barcode lookup:** this order's file barcodes → central mapping → unknown. Real
   barcodes always win over repaired ones.

@@ -5,7 +5,7 @@ Definitions (all periods are warehouse-local dates, Asia/Tehran, `from`..`to` in
 - An order is *checked* in the period when it was completed in the period.
 - Volume (items/SKUs, boxes, discrepancies) is counted on orders completed in the period,
   so the same numbers appear in the overview, checker and picker reports.
-- *Boxes scanned* counts accepted scan events in the period (work done, including on
+- *Boxes scanned* sums boxes on accepted scans in the period (work done, including on
   orders not finished yet). Double-reads are not boxes.
 - *Active time* sums gaps between a checker's consecutive actions, ignoring gaps longer
   than CHECKING["ACTIVE_GAP_SECONDS"] (breaks, waiting for pallets). *Elapsed time* is
@@ -130,7 +130,7 @@ def overview(p: Period, checker: int | None = None) -> dict:
     for r in done.annotate(d=TruncDate("completed_at", tzinfo=TZ)).values("d").annotate(n=Count("id"), skus=Sum("lines_total")):
         days[r["d"]]["orders_completed"] = r["n"]
         days[r["d"]]["skus"] = r["skus"] or 0
-    for r in scans.annotate(d=TruncDate("client_at", tzinfo=TZ)).values("d").annotate(n=Count("id")):
+    for r in scans.annotate(d=TruncDate("client_at", tzinfo=TZ)).values("d").annotate(n=Sum("delta_boxes")):
         days[r["d"]]["boxes_scanned"] = r["n"]
 
     return {
@@ -141,7 +141,7 @@ def overview(p: Period, checker: int | None = None) -> dict:
         "skus_checked": agg["skus"] or 0,
         "boxes_ordered": agg["boxes_ordered"] or 0,
         "boxes_checked": agg["boxes_checked"] or 0,
-        "boxes_scanned": scans.count(),
+        "boxes_scanned": scans.aggregate(n=Sum("delta_boxes", default=0))["n"],
         "discrepancies": discs.count(),
         "shortage_lines": by_type.get("short", {}).get("lines", 0),
         "shortage_boxes": by_type.get("short", {}).get("boxes", 0) or 0,
@@ -172,7 +172,7 @@ def checkers(p: Period, checker: int | None = None) -> dict:
     if checker:
         events = events.filter(user_id=checker)
     ev = {r["user_id"]: r for r in events.values("user_id").annotate(
-        boxes_scanned=Count("id", filter=Q(kind=EventKind.SCAN, result=EventResult.COUNTED)),
+        boxes_scanned=Sum("delta_boxes", default=0, filter=Q(kind=EventKind.SCAN, result=EventResult.COUNTED)),
         double_reads=Count("id", filter=Q(kind=EventKind.SCAN, result=EventResult.DUPLICATE)),
         unknown_scans=Count("id", filter=Q(kind=EventKind.SCAN, result=EventResult.UNKNOWN)),
         mistakes=Count("id", filter=Q(kind=EventKind.EXTRA_DECISION, result=EventResult.MISTAKE)),

@@ -49,6 +49,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,6 +90,10 @@ fun CheckScreen(orderId: Long, onBack: () -> Unit, onFinish: () -> Unit) {
     val vm = checkViewModel(orderId)
     val view by vm.view.collectAsState()
     val last by vm.last.collectAsState()
+    val prompt by vm.prompt.collectAsState()
+    prompt?.let { request ->
+        BoxQuantityDialog(request.line) { vm.answer(request, it) }
+    }
     val missing by vm.missing.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var sheetLine by remember { mutableStateOf<Long?>(null) }
@@ -177,6 +185,37 @@ fun CheckScreen(orderId: Long, onBack: () -> Unit, onFinish: () -> Unit) {
         }
         if (manual) ManualEntryDialog(onDismiss = { manual = false }) { vm.manualBarcode(it); manual = false }
     }
+}
+
+@Composable
+private fun BoxQuantityDialog(line: Line, answer: (Int?) -> Unit) {
+    var input by rememberSaveable(line.id, line.remaining) { mutableStateOf("") }
+    val quantity = input.toIntOrNull()?.takeIf { it in 1..line.remaining }
+    val focus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = { answer(null) },
+        title = { Text(line.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.batch_progress, line.packOrdered, line.remaining))
+                ScanSafeTextField(
+                    input, { input = it }, stringResource(R.string.batch_boxes),
+                    Modifier.fillMaxWidth().focusRequester(focus),
+                    keyboardType = KeyboardType.Number, imeAction = ImeAction.Done,
+                    onImeAction = { quantity?.let { answer(it) } },
+                )
+                Text(stringResource(R.string.batch_hint, line.remaining),
+                    color = if (input.isNotEmpty() && quantity == null) Palette.Bad else Palette.Muted)
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
+        },
+        confirmButton = {
+            Button(enabled = quantity != null, onClick = { quantity?.let { answer(it) } }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = { TextButton(onClick = { answer(null) }) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

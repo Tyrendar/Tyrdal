@@ -9,7 +9,7 @@ import java.util.UUID
 
 /** What the checker sees and hears after an action. */
 enum class Outcome {
-    COUNTED, LINE_COMPLETE, DUPLICATE, OVER, NOT_IN_ORDER, UNKNOWN, BLOCKED, LOCKED,
+    QUANTITY, COUNTED, LINE_COMPLETE, DUPLICATE, OVER, NOT_IN_ORDER, UNKNOWN, BLOCKED, LOCKED,
     REMOVED, MISTAKE, APPLIED, INVALID,
 }
 
@@ -64,7 +64,7 @@ class CheckEngine(
     }
 
     // --- Scan -------------------------------------------------------------
-    fun scan(m: OrderModel, raw: String, duplicate: Boolean): Result {
+    fun scan(m: OrderModel, raw: String, duplicate: Boolean, boxes: Int? = null, expectedLine: Long? = null): Result {
         val code = Barcode.canonical(raw)
         val shown = Barcode.clean(raw)
         if (m.info.locked || m.info.revoked) return Result(Outcome.LOCKED, barcode = shown)
@@ -76,8 +76,14 @@ class CheckEngine(
         }
         if (m.pending != null) return Result(Outcome.BLOCKED, barcode = shown)
 
-        val ev = event("scan", mapOf("barcode" to raw))
         val (line, mapped, _) = resolve(m, code)
+        if (boxes != null) {
+            if (line == null || line.id != expectedLine || line.isUnordered ||
+                line.packOrdered <= 20 || boxes !in 1..line.remaining) return Result(Outcome.INVALID, barcode = shown)
+        } else if (line != null && !line.isUnordered && line.packOrdered > 20 && line.remaining > 0) {
+            return Result(Outcome.QUANTITY, line.copyDeep(), line.title, shown)
+        }
+        val ev = event("scan", mapOf("barcode" to raw, "boxes" to boxes, "line_id" to expectedLine))
         if (mapped == null) return Result(Outcome.UNKNOWN, barcode = shown, events = listOf(ev))
         if (line == null || line.isUnordered) {
             m.pending = Pending(ev.id(), PendingKind.NOT_IN_ORDER, line?.id, mapped.productId, mapped.title, shown)
@@ -87,7 +93,7 @@ class CheckEngine(
             m.pending = Pending(ev.id(), PendingKind.OVER, line.id, line.productId, line.title, shown)
             return Result(Outcome.OVER, line, line.title, shown, listOf(ev))
         }
-        line.boxesScanned += 1
+        line.boxesScanned += boxes ?: 1
         line.lastScanAt = System.currentTimeMillis()
         refresh(line)
         val outcome = if (line.boxesScanned >= line.packOrdered) Outcome.LINE_COMPLETE else Outcome.COUNTED

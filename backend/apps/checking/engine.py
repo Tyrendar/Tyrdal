@@ -298,9 +298,15 @@ def _scan(ctx: Ctx, ev: CheckEvent, raw: dict) -> str | None:
     if line.boxes_scanned >= line.pack_ordered:
         ev.result = EventResult.OVER_PENDING
         return None
-    line.boxes_scanned += 1
+    boxes = raw.get("boxes", 1)
+    if "boxes" in raw and (
+        type(boxes) is not int or line.pack_ordered <= 20 or raw.get("line_id") != line.pk
+        or not 1 <= boxes <= line.pack_ordered - line.boxes_scanned
+    ):
+        return "invalid_box_count"
+    line.boxes_scanned += boxes
     line.last_scan_at = ev.client_at
-    ev.delta_boxes = 1
+    ev.delta_boxes = boxes
     ev.result = EventResult.COUNTED
     _refresh_line(ctx, line)
     return None

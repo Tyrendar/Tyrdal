@@ -15,6 +15,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import com.tyrdal.ordercheck.domain.Barcode
+import com.tyrdal.ordercheck.domain.OrderSearch
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -58,7 +66,7 @@ fun OrdersScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit, onStock: (() ->
     val ctx = LocalContext.current
     val app = ctx.app
     val scope = rememberCoroutineScope()
-    val orders by app.db.orders().activeOrders().collectAsState(initial = emptyList())
+    val orders by remember(app) { app.db.orders().activeOrders() }.collectAsState(initial = emptyList())
     val user by app.user.collectAsState()
     val pending by app.sync.pendingEvents.collectAsState(initial = 0)
     var refreshing by remember { mutableStateOf(false) }
@@ -66,6 +74,38 @@ fun OrdersScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit, onStock: (() ->
     var confirmLogout by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     val notDownloaded = stringResource(R.string.not_downloaded)
+    var search by remember { mutableStateOf<OrderSearch?>(null) }
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    val visible = remember(orders, search) {
+        search?.let { q -> orders.filter { q.matches(it.referenceId, it.customer) } } ?: orders
+    }
+
+    fun open(o: OrderEntity) {
+        if (opening != null || confirmLogout) return
+        focus.clearFocus()
+        opening = o.id
+        scope.launch {
+            if (o.snapshotVersion == 0 && !app.sync.refreshSnapshot(o.id)) {
+                opening = null
+                snack.showSnackbar(notDownloaded)
+            } else onOpen(o.id)
+        }
+    }
+
+    fun submit(value: String, scanned: Boolean) {
+        focus.clearFocus()
+        val exact = OrderSearch(value, invoice = true)
+        val match = orders.singleOrNull { exact.matches(it.referenceId, it.customer) }
+        if (scanned) search = exact
+        if (match != null) open(match)
+    }
+
+    LaunchedEffect(Unit) {
+        app.scanner.scans.collect { scan ->
+            if (!confirmLogout && opening == null) submit(Barcode.clean(scan.raw), true)
+        }
+    }
 
     LaunchedEffect(Unit) { refreshing = true; app.sync.refreshOrders(); refreshing = false }
 
@@ -98,24 +138,32 @@ fun OrdersScreen(onOpen: (Long) -> Unit, onSettings: () -> Unit, onStock: (() ->
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (refreshing || opening != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (orders.isEmpty() && !refreshing) {
+            val query = search
+            if (query == null) {
+                TextButton(onClick = { search = OrderSearch("") }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Search, null)
+                    Text(stringResource(R.string.order_search), Modifier.padding(horizontal = 8.dp))
+                }
+            } else {
+                LaunchedEffect(Unit) { if (!query.invoice) requester.requestFocus() }
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ScanSafeTextField(query.text, { search = OrderSearch(it) },
+                        stringResource(R.string.order_search), Modifier.weight(1f).focusRequester(requester),
+                        imeAction = ImeAction.Search, onImeAction = { submit(query.text, false) })
+                    IconButton(onClick = { focus.clearFocus(); search = null }) {
+                        Icon(Icons.Filled.Close, stringResource(R.string.cancel))
+                    }
+                }
+            }
+            if (visible.isEmpty() && !refreshing) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.no_orders), style = MaterialTheme.typography.titleMedium, color = Palette.Muted)
+                    Text(stringResource(if (query == null) R.string.no_orders else R.string.order_no_match),
+                        style = MaterialTheme.typography.titleMedium, color = Palette.Muted)
                 }
             }
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(orders, key = { it.id }) { o ->
-                    OrderCard(o) {
-                        scope.launch {
-                            if (o.snapshotVersion == 0) {
-                                opening = o.id
-                                val ok = app.sync.refreshSnapshot(o.id)
-                                opening = null
-                                if (!ok) { snack.showSnackbar(notDownloaded); return@launch }
-                            }
-                            onOpen(o.id)
-                        }
-                    }
+                items(visible, key = { it.id }) { o ->
+                    OrderCard(o) { open(o) }
                 }
             }
         }

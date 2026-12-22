@@ -34,7 +34,7 @@ class Feedback(context: Context, private val scope: CoroutineScope) {
         when (outcome) {
             Outcome.COUNTED -> tone(ToneGenerator.TONE_PROP_BEEP, 80)
             Outcome.LINE_COMPLETE -> { tone(ToneGenerator.TONE_PROP_ACK, 160); vibrate(longArrayOf(0, 40)) }
-            Outcome.DUPLICATE -> {}
+            Outcome.QUANTITY, Outcome.DUPLICATE -> {}
             Outcome.UNKNOWN -> { tone(ToneGenerator.TONE_SUP_ERROR, 600); vibrate(longArrayOf(0, 300)) }
             Outcome.BLOCKED, Outcome.LOCKED, Outcome.INVALID -> { tone(ToneGenerator.TONE_PROP_NACK, 300); vibrate(longArrayOf(0, 200)) }
             Outcome.OVER, Outcome.NOT_IN_ORDER -> startAlarm()

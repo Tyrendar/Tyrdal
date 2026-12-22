@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from django.db.models import Count, F, Sum
+from django.db.models import F, Sum
 from django.utils import timezone
 
 from .models import Assignment, OrderStatus
@@ -28,7 +28,7 @@ def today_load(checker_ids) -> dict[int, int]:
 
     start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
     done = dict(CheckEvent.objects.filter(user_id__in=checker_ids, kind=EventKind.SCAN, result=EventResult.COUNTED,
-                                          client_at__gte=start).values("user_id").annotate(n=Count("id")).values_list("user_id", "n"))
+                                          client_at__gte=start).values("user_id").annotate(n=Sum("delta_boxes")).values_list("user_id", "n"))
     remaining = dict(Assignment.objects.filter(
         checker_id__in=checker_ids, revoked_at__isnull=True,
         order__status__in=(OrderStatus.ASSIGNED, OrderStatus.IN_PROGRESS),

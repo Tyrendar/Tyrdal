@@ -157,4 +157,9 @@
     <string name="st_not_in_master">Not in the list: type the title</string>
     <string name="st_master_n">Product list on this device: %1$s items</string>
     <string name="st_master_loading">Downloading the product list…</string>
+    <string name="batch_progress">Ordered %1$d boxes · %2$d remaining</string>
+    <string name="batch_boxes">Boxes counted now</string>
+    <string name="batch_hint">Enter 1 to %1$d, including the scanned box.</string>
+    <string name="order_search">Search by customer or reference</string>
+    <string name="order_no_match">No matching assigned order</string>
 </resources>

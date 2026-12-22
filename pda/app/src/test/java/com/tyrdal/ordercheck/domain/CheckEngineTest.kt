@@ -51,6 +51,29 @@ class CheckEngineTest {
         mapping[Barcode.canonical("6262754015370")] = MappedProduct("PX", "Other product")
     }
 
+    @Test fun largeOrderRequiresConfirmationAndSupportsPartialCounts() {
+        val raw = "6260108396830"
+        m.lines[1L] = line(1, "P1", 20, raw)
+        assertEquals(Outcome.COUNTED, engine.scan(m, raw, false).outcome)
+        for (total in listOf(21, 50)) {
+            val item = line(1, "P1", total, raw)
+            m.lines[1L] = item
+            val prompt = engine.scan(m, raw, false)
+            assertEquals(Outcome.QUANTITY, prompt.outcome)
+            assertTrue(prompt.events.isEmpty())
+            assertEquals(0, item.boxesScanned)
+            assertEquals(Outcome.DUPLICATE, engine.scan(m, raw, true).outcome)
+            val partial = engine.scan(m, raw, false, 15, 1L)
+            assertEquals("15", partial.events.single()["boxes"].toString())
+            assertEquals(15, item.boxesScanned)
+            assertEquals(Outcome.QUANTITY, engine.scan(m, raw, false).outcome)
+            assertEquals(Outcome.INVALID, engine.scan(m, raw, false, total, 1L).outcome)
+            assertEquals(Outcome.LINE_COMPLETE, engine.scan(m, raw, false, total - 15, 1L).outcome)
+            assertEquals(total, item.boxesScanned)
+        }
+        assertEquals(Outcome.OVER, engine.scan(m, raw, false).outcome)
+    }
+
     @Test fun oneScanOneBox() {
         val r = engine.scan(m, "6260108396830", false)
         assertEquals(Outcome.LINE_COMPLETE, r.outcome)
